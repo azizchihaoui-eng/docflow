@@ -860,3 +860,24 @@ def test_password_change_logs_out_other_devices(client):
                                                    "new_password": "ganz-neues-passwort"}).status_code == 204
         assert laptop.get("/documents").status_code == 401  # the other device is logged out
         assert client.get("/documents").status_code == 200  # this one stays logged in
+
+
+def test_first_admin_from_env(monkeypatch, caplog):
+    from app.auth import seed_admin
+    from app.db import Base, SessionLocal, engine
+    from app.models import User
+
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        monkeypatch.setattr("app.auth.settings.admin_email", None)
+        seed_admin(db)
+        assert "ADMIN_EMAIL und ADMIN_PASSWORD" in caplog.text  # no user -> a clear warning, not silence
+        monkeypatch.setattr("app.auth.settings.admin_email", "Chef@Firma.de")
+        monkeypatch.setattr("app.auth.settings.admin_password", "zu-kurz")
+        seed_admin(db)
+        assert db.query(User).count() == 0  # too short -> refused
+        monkeypatch.setattr("app.auth.settings.admin_password", "lang-genug-123")
+        seed_admin(db)
+        admin = db.query(User).one()
+        assert admin.email == "chef@firma.de" and admin.role == "admin"

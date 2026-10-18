@@ -82,7 +82,7 @@ export default function QualityPage() {
         title="Qualität"
         description={
           <>
-            Wie oft liegt die KI richtig? Ein Testsatz aus {setup?.cases.length ?? "…"} Beispiel-PDFs mit bekannten
+            Wie oft liegt die KI richtig? Ein Testsatz aus {setup?.cases.length ?? "…"} Beispieldokumenten (PDF, Scan, Word, Excel) mit bekannten
             richtigen Werten läuft durch die echte Verarbeitung; jedes Ergebnis wird im Code bewertet. So lassen sich
             auch Modelle nach Genauigkeit und Kosten vergleichen.
           </>

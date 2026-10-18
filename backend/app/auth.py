@@ -12,6 +12,7 @@
 import base64
 import hashlib
 import hmac
+import logging
 import secrets
 import time
 from collections import defaultdict
@@ -24,6 +25,8 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import get_db
 from .models import User, UserSession
+
+log = logging.getLogger("docflow.auth")
 
 COOKIE = "docflow_session"
 ROLES = ("admin", "reviewer")
@@ -149,7 +152,14 @@ limiter = LoginLimiter()
 
 def seed_admin(db: Session) -> None:
     """First start: create the admin from ADMIN_EMAIL / ADMIN_PASSWORD (.env) – no default password in code."""
-    if db.scalar(select(func.count(User.id))) or not (settings.admin_email and settings.admin_password):
+    if db.scalar(select(func.count(User.id))):
+        return
+    # Without a user nobody can log in – say so loudly instead of failing silently
+    if not (settings.admin_email and settings.admin_password):
+        log.warning("Kein Benutzer vorhanden: ADMIN_EMAIL und ADMIN_PASSWORD in .env setzen und neu starten.")
+        return
+    if len(settings.admin_password) < 10:
+        log.warning("ADMIN_PASSWORD ist kürzer als 10 Zeichen – kein Admin angelegt.")
         return
     db.add(User(email=settings.admin_email.lower(), name=settings.admin_name, role="admin",
                 password_hash=hash_password(settings.admin_password)))
