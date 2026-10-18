@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: docflow
+      POSTGRES_PASSWORD: docflow
+      POSTGRES_DB: docflow
+    ports:
+      - "127.0.0.1:5432:5432"   # only reachable from this PC, not the network
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docflow"]
+      interval: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://docflow:docflow@db:5432/docflow
+      UPLOAD_DIR: /data/uploads
+      EXPORT_DIR: /data/exports
+      # Only used when VERTEX_PROJECT is set in .env (Gemini via Google Cloud)
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/gcp-credentials.json
+      SAMPLES_DIR: /samples   # golden set for the evaluation
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - appdata:/data
+      # Google credentials. Kept outside the repo/OneDrive via DOCFLOW_SECRETS_DIR in .env;
+      # ./secrets (gitignored) is the fallback.
+      - ${DOCFLOW_SECRETS_DIR:-./secrets}:/secrets:ro
+      - ./samples:/samples:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  appdata:

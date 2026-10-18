@@ -1,0 +1,9 @@
+# Text files with LF line endings everywhere (the code runs in Linux containers)
+* text=auto eol=lf
+
+# Binary files: never touch line endings (would corrupt the sample documents)
+*.pdf  binary
+*.docx binary
+*.xlsx binary
+*.png  binary
+*.ico  binary
