@@ -28,7 +28,7 @@ from .models import User, UserSession
 
 log = logging.getLogger("docflow.auth")
 
-COOKIE = "docflow_session"
+COOKIE = settings.session_cookie
 ROLES = ("admin", "reviewer")
 # Reachable without login. (FastAPI's /docs page is separate – it can be switched off via API_DOCS.)
 PUBLIC_PATHS = {"/health", "/auth/login"}

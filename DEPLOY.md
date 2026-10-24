@@ -5,7 +5,9 @@ credit), region Frankfurt (`europe-west3`). AI: Vertex AI, EU multi-region. Plan
 then torn down (see the end).
 
 ```
-Browser ──HTTPS──> docflow-web (Cloud Run, Next.js, public)
+Browser ──HTTPS──> https://docflow-aziz.web.app (Firebase Hosting, free; forwards everything)
+                        v
+                   docflow-web (Cloud Run, Next.js, public)
                         │  /api/... forwarded with a Google ID token (app/api/[...path]/route.ts)
                         v
                    docflow-api (Cloud Run, FastAPI, NOT public: only docflow-web may call it)
@@ -16,6 +18,7 @@ Browser ──HTTPS──> docflow-web (Cloud Run, Next.js, public)
 
 | Part | Setup | Why |
 |---|---|---|
+| Address | Firebase Hosting site `docflow-aziz` → rewrite to `docflow-web` | short free URL with HTTPS; Cloud Run's own domain mapping isn't available in Frankfurt. Firebase passes only a cookie named `__session`, hence `SESSION_COOKIE=__session` |
 | `docflow-web` | Cloud Run, 0–2 instances, service account `docflow-web` (no project roles) | scales to zero, costs nothing when idle |
 | `docflow-api` | Cloud Run, 0–1 instance, service account `docflow-demo`, CPU always on while running | one instance: the worker threads and the login limiter live in memory |
 | Database | Cloud SQL `docflow-db`, db-f1-micro, no public network access allowed, TLS only, daily backups | uploaded files are stored in Postgres too (`STORE_FILES_IN_DB`) because Cloud Run's disk is wiped |
@@ -54,6 +57,7 @@ docker build --build-arg NEXT_PUBLIC_API_URL="" -t $REG/web:v2 frontend && docke
 cd deploy
 python deploy_api.py $REG/api:v2
 python deploy_web.py $REG/web:v2
+python firebase_hosting.py   # new release = Firebase CDN cache cleared
 ```
 
 New DB columns: `create_all` doesn't add them to the existing Cloud SQL tables – add them by hand
@@ -63,8 +67,9 @@ New DB columns: `create_all` doesn't add them to the existing Cloud SQL tables �
 
 Delete in this order (Cloud Console of the private project, or the REST API via `gcp.py`):
 
-1. Cloud Run services `docflow-web` and `docflow-api`
-2. Cloud SQL instance `docflow-db` (this is the part that costs money while it exists, ~7 €/month)
-3. Secrets `docflow-database-url`, `docflow-admin-password`
-4. Artifact Registry repository `docflow`
-5. Service accounts `docflow-demo`, `docflow-web`
+1. Firebase Hosting site `docflow-aziz` (Firebase console → Hosting → disable/delete)
+2. Cloud Run services `docflow-web` and `docflow-api`
+3. Cloud SQL instance `docflow-db` (this is the part that costs money while it exists, ~7 €/month)
+4. Secrets `docflow-database-url`, `docflow-admin-password`
+5. Artifact Registry repository `docflow`
+6. Service accounts `docflow-demo`, `docflow-web`

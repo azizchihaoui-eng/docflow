@@ -51,7 +51,11 @@ service = {
                 env("STORE_FILES_IN_DB", "true"),
                 env("UPLOAD_DIR", "/tmp/docflow/uploads"),
                 env("EXPORT_DIR", "/tmp/docflow/exports"),
-                env("CORS_ORIGINS", f"{WEB_URL},https://docflow-web-7oyobsn32q-ey.a.run.app"),
+                # Browser origins allowed by the CSRF check: the Firebase address and the Cloud Run URLs
+                env("CORS_ORIGINS", ",".join([
+                    "https://docflow-aziz.web.app", "https://docflow-aziz.firebaseapp.com",
+                    WEB_URL, "https://docflow-web-7oyobsn32q-ey.a.run.app"])),
+                env("SESSION_COOKIE", "__session"),  # the only cookie Firebase Hosting passes through
                 env("COOKIE_SECURE", "true"),
                 env("API_DOCS", "false"),
             ],

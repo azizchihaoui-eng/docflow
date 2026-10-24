@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     admin_name: str = "Administrator"
     session_hours: int = 12
     cookie_secure: bool = False  # True behind HTTPS: the browser then sends the cookie only encrypted
+    # Firebase Hosting passes only a cookie named "__session" through to Cloud Run (online demo)
+    session_cookie: str = "docflow_session"
     api_docs: bool = True  # /docs (Swagger UI) – switch off in production
 
     # Public demo (trial.py): a shared reviewer login with a hard limit, e.g. for a link sent by email.
