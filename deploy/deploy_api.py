@@ -1,0 +1,74 @@
+"""Create or update the backend Cloud Run service (private project only, see gcp.py)."""
+import json
+import sys
+import gcp
+
+P = gcp.PROJECT
+NUM = "372523579293"
+REGION = "europe-west3"
+IMAGE = sys.argv[1]
+INGRESS = sys.argv[2] if len(sys.argv) > 2 else "INGRESS_TRAFFIC_ALL"
+WEB_URL = f"https://docflow-web-{NUM}.{REGION}.run.app"
+CONN = f"{P}:{REGION}:docflow-db"
+
+
+def env(name, value):
+    return {"name": name, "value": value}
+
+
+def secret(name, sid):
+    return {"name": name, "valueSource": {"secretKeyRef": {"secret": sid, "version": "latest"}}}
+
+
+service = {
+    "ingress": INGRESS,
+    "labels": {"app": "docflow"},
+    "template": {
+        "serviceAccount": f"docflow-demo@{P}.iam.gserviceaccount.com",
+        # Scale to zero; one instance only (in-memory login limiter and the 2 worker threads live there)
+        "scaling": {"minInstanceCount": 0, "maxInstanceCount": 1},
+        "timeout": "300s",
+        "maxInstanceRequestConcurrency": 40,
+        "volumes": [{"name": "cloudsql", "cloudSqlInstance": {"instances": [CONN]}}],
+        "containers": [{
+            "image": IMAGE,
+            "ports": [{"containerPort": 8000}],
+            # cpuIdle=false: CPU stays on while the instance lives, so background processing continues
+            # after the upload request has returned
+            "resources": {"limits": {"cpu": "1", "memory": "1Gi"}, "cpuIdle": False, "startupCpuBoost": True},
+            "volumeMounts": [{"name": "cloudsql", "mountPath": "/cloudsql"}],
+            "env": [
+                secret("DATABASE_URL", "docflow-database-url"),
+                secret("ADMIN_PASSWORD", "docflow-admin-password"),
+                env("ADMIN_EMAIL", "chihaouiaziz10@gmail.com"),
+                env("ADMIN_NAME", "Aziz Chihaoui"),
+                env("VERTEX_PROJECT", P),
+                env("VERTEX_LOCATION", "eu"),
+                env("LLM_MODEL", "google/gemini-3.8-flash"),
+                env("LLM_REASONING_EFFORT", "low"),
+                env("LLM_MONTHLY_COST_LIMIT_USD", "5"),
+                env("LLM_DAILY_REQUEST_LIMIT", "150"),
+                env("STORE_FILES_IN_DB", "true"),
+                env("UPLOAD_DIR", "/tmp/docflow/uploads"),
+                env("EXPORT_DIR", "/tmp/docflow/exports"),
+                env("CORS_ORIGINS", f"{WEB_URL},https://docflow-web-7oyobsn32q-ey.a.run.app"),
+                env("COOKIE_SECURE", "true"),
+                env("API_DOCS", "false"),
+            ],
+        }],
+    },
+}
+
+base = f"https://run.googleapis.com/v2/projects/{P}/locations/{REGION}/services"
+code, existing = gcp.call("GET", f"{base}/docflow-api")
+if code == 200:
+    code, op = gcp.call("PATCH", f"{base}/docflow-api", service)
+else:
+    code, op = gcp.call("POST", f"{base}?serviceId=docflow-api", service)
+print("deploy request:", code, op.get("error", {}).get("message", "accepted"))
+if code == 200:
+    op = gcp.wait_op(f"https://run.googleapis.com/v2/{op['name']}", 900, 5)
+    print("operation:", "error: " + json.dumps(op["error"])[:400] if op.get("error") else "done")
+    code, svc = gcp.call("GET", f"{base}/docflow-api")
+    print("url:", svc.get("uri"), "| ingress:", svc.get("ingress"), "| ready:",
+          [c.get("state") for c in svc.get("conditions", []) if c.get("type") == "Ready"] or svc.get("terminalCondition", {}).get("state"))

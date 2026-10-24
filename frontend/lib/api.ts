@@ -4,7 +4,7 @@
 // Locally (docker compose) the API runs on its own port. Deployed, the browser talks to "/api" on the
 // frontend's own domain and Next.js forwards it to the backend (next.config.ts) – same origin, so the
 // session cookie works without third-party cookies.
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || "/api"; // || : an empty build arg also means "/api"
 
 export type DocStatus = "uploaded" | "processing" | "ready" | "needs_review" | "approved" | "failed";
 
@@ -51,7 +51,13 @@ export interface User {
   active: boolean;
   created_at: string;
   last_login_at: string | null;
+  document_limit: number | null; // test accounts; null = unlimited
+  question_limit: number | null;
+  documents_used: number;
+  questions_used: number;
 }
+
+export type UserLimits = { document_limit: number | null; question_limit: number | null };
 
 export type FileKind = "pdf" | "docx" | "xlsx";
 
@@ -389,9 +395,12 @@ export const api = {
   changePassword: (current_password: string, new_password: string) =>
     request<void>("/auth/password", json("POST", { current_password, new_password })),
   listUsers: () => request<User[]>("/users"),
-  createUser: (u: { email: string; name: string; role: Role; password: string }) =>
+  createUser: (u: { email: string; name: string; role: Role; password: string } & UserLimits) =>
     request<User>("/users", json("POST", u)),
-  updateUser: (id: number, patch: Partial<{ name: string; role: Role; active: boolean; password: string }>) =>
+  updateUser: (
+    id: number,
+    patch: Partial<{ name: string; role: Role; active: boolean; password: string; reset_usage: boolean } & UserLimits>,
+  ) =>
     request<User>(`/users/${id}`, json("PATCH", patch)),
   evalSetup: () => request<EvalSetup>("/evals/setup"),
   evalRuns: () => request<EvalRunRow[]>("/evals/runs"),

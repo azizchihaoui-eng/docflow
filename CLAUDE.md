@@ -80,7 +80,8 @@ SameSite=Lax cookie; only the token's SHA-256 in the DB; 12 h), scrypt password 
 logins → 15 min lock, roles `admin` (users, schemas, rules, master data, evals, deleting) and
 `reviewer` (upload, review, correct, approve, ask), the user's name on every human audit event
 (`events.actor`), CSRF protection via Origin check, security headers in API and frontend, first
-admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD` in .env. LLM calls go to Vertex AI **EU multi-region**
+admin from `ADMIN_EMAIL`/`ADMIN_PASSWORD` in .env. **Invite only** (no sign-up); optional per-user
+limits of documents / questions for test accounts (`trial.py`). Online demo: Cloud Run + Cloud SQL, see `DEPLOY.md`. LLM calls go to Vertex AI **EU multi-region**
 (`VERTEX_LOCATION=eu`, `aiplatform.eu.rep.googleapis.com`) – data is processed only in the EU.
 
 ## Current state (done and tested)
@@ -115,7 +116,7 @@ docflow/
 │   │   ├── crossref.py    # invoice <-> contract: linking by contract number + comparison
 │   │   ├── events.py      # audit log helper
 │   │   └── seed.py        # demo suppliers, built-in doc types (code-owned), demo rules per type
-│   └── tests/test_pipeline.py   # e2e tests with a FakeLLM (48 tests, pass on SQLite AND a fresh Postgres)
+│   └── tests/test_pipeline.py   # e2e tests with a FakeLLM (49 tests, pass on SQLite AND a fresh Postgres)
 ├── frontend/              # Next.js 15 + TS + Tailwind 4, German UI
 │   ├── app/layout.tsx            # AppShell: login required, Sidebar (navigation, usage, user, logout)
 │   ├── app/login/, app/account/  # login page, own account (change password)

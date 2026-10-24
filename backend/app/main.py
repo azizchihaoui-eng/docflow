@@ -32,7 +32,7 @@ from .doctypes import INVOICE, DocTypeIn, FieldDef, build_model, role_values, sl
 from .evals import load_cases, mark_interrupted_runs, start_run, summarize
 from .events import log_event
 from .llm import SUGGEST_SAMPLE_CHARS, get_llm
-from .models import DocStatus, DocType, Document, EvalResult, EvalRun, Rule, Supplier, User
+from .models import DocStatus, DocType, Document, EvalResult, EvalRun, Rule, Supplier, TrialUsage, User
 from .files import extract, kind_of, media_type, preview, unsupported_message
 from .pipeline import enqueue, requeue_unfinished
 from .rules import OPERATORS, fields_for, validate_rule
@@ -567,8 +567,8 @@ def trial_status(db: Session = Depends(get_db), user: User = Depends(current_use
 @app.post("/auth/password", status_code=204)
 def change_password(body: PasswordChange, request: Request, db: Session = Depends(get_db),
                     user: User = Depends(current_user)):
-    if trial.is_demo(user):
-        raise HTTPException(403, "Das Passwort des Demo-Zugangs kann nicht geändert werden.")
+    if trial.is_limited(user):
+        raise HTTPException(403, "Testzugänge können ihr Passwort nicht selbst ändern – bitte beim Administrator melden.")
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(400, "Aktuelles Passwort ist falsch.")
     user.password_hash = hash_password(body.new_password)
@@ -576,19 +576,26 @@ def change_password(body: PasswordChange, request: Request, db: Session = Depend
     delete_other_sessions(db, user, keep_token=request.cookies.get(COOKIE))  # other devices are logged out
 
 
+def _user_out(db: Session, u: User) -> UserOut:
+    row = db.get(TrialUsage, u.id)
+    return UserOut.model_validate(u).model_copy(update={
+        "documents_used": row.documents if row else 0, "questions_used": row.questions if row else 0})
+
+
 @app.get("/users", response_model=list[UserOut], dependencies=[Depends(require_admin)])
 def list_users(db: Session = Depends(get_db)):
-    return db.scalars(select(User).order_by(User.name)).all()
+    return [_user_out(db, u) for u in db.scalars(select(User).order_by(User.name)).all()]
 
 
 @app.post("/users", response_model=UserOut, status_code=201, dependencies=[Depends(require_admin)])
 def create_user(body: UserCreate, db: Session = Depends(get_db)):
     if db.scalar(select(User).where(User.email == body.email.lower())):
         raise HTTPException(409, "Diese E-Mail-Adresse gibt es schon.")
-    u = User(email=body.email.lower(), name=body.name, role=body.role, password_hash=hash_password(body.password))
+    u = User(email=body.email.lower(), name=body.name, role=body.role, password_hash=hash_password(body.password),
+             document_limit=body.document_limit, question_limit=body.question_limit)
     db.add(u)
     db.commit()
-    return u
+    return _user_out(db, u)
 
 
 @app.patch("/users/{user_id}", response_model=UserOut, dependencies=[Depends(require_admin)])
@@ -605,9 +612,15 @@ def update_user(user_id: int, body: UserUpdate, db: Session = Depends(get_db), m
     for field in ("name", "role", "active"):
         if getattr(body, field) is not None:
             setattr(u, field, getattr(body, field))
+    # Limits: only when sent – an explicit null removes the limit
+    for field in ("document_limit", "question_limit"):
+        if field in body.model_fields_set:
+            setattr(u, field, getattr(body, field))
     if body.password:
         u.password_hash = hash_password(body.password)
     db.commit()
+    if body.reset_usage:
+        trial.reset(db, u)
     if body.active is False or body.password:
         delete_other_sessions(db, u, keep_token=None)  # deactivated / reset: logged out everywhere
-    return u
+    return _user_out(db, u)

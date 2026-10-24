@@ -145,6 +145,10 @@ class UserOut(BaseModel):
     active: bool
     created_at: datetime
     last_login_at: datetime | None
+    document_limit: int | None = None  # None = unlimited
+    question_limit: int | None = None
+    documents_used: int = 0
+    questions_used: int = 0
 
     model_config = {"from_attributes": True}
 
@@ -154,13 +158,20 @@ class UserCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     role: Literal["admin", "reviewer"] = "reviewer"
     password: str = Field(min_length=10, max_length=200)
+    document_limit: int | None = Field(None, ge=0, le=10_000)  # test accounts; None = unlimited
+    question_limit: int | None = Field(None, ge=0, le=10_000)
 
 
 class UserUpdate(BaseModel):
+    """Only the fields that are sent are changed. For the limits, null means "unlimited"."""
+
     name: str | None = Field(None, min_length=1, max_length=255)
     role: Literal["admin", "reviewer"] | None = None
     active: bool | None = None
     password: str | None = Field(None, min_length=10, max_length=200)  # admin resets a password
+    document_limit: int | None = Field(None, ge=0, le=10_000)
+    question_limit: int | None = Field(None, ge=0, le=10_000)
+    reset_usage: bool = False  # start the user's counters again at 0
 
 
 class PasswordChange(BaseModel):

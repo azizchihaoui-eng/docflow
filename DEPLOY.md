@@ -1,110 +1,70 @@
-# Deploy DocFlow for free (online demo)
+# Online demo on Google Cloud (Cloud Run + Cloud SQL)
 
-Three free services for hosting. The AI runs on Google Vertex AI (EU region) and is paid from the Google Cloud credit.
+Runs in Aziz's **private** Google Cloud project (`project-c6aead30-6c55-4a19-bf3`, paid from the
+credit), region Frankfurt (`europe-west3`). AI: Vertex AI, EU multi-region. Planned for ~2 weeks,
+then torn down (see the end).
 
-| Part | Where | Free plan |
-|---|---|---|
-| Frontend (Next.js) | **Vercel** | Hobby |
-| Backend (FastAPI, Docker) | **Render** | Free web service, sleeps after 15 min idle (first request then takes ~1 min) |
-| Database (Postgres) | **Neon** | Free, 0.5 GB, does not expire |
-| AI | **Vertex AI** (Gemini 3.8 Flash, EU multi-region) | paid from the Cloud credit, ~1 cent per document |
-
-How it fits together: the browser only talks to the Vercel URL. Vercel forwards everything under
-`/api/...` to Render (`next.config.ts`), so the login cookie is a normal first-party cookie.
-
-## What the demo login can do
-
-- Separate login (`DEMO_EMAIL` / `DEMO_PASSWORD`), role "Prüfer" (reviewer).
-- Max. **10 documents** (uploads + re-runs) and **20 questions**, then a clear "Demo-Limit erreicht" message.
-- Can't change its password, can't delete, can't see users or admin settings.
-- On top, for the whole instance: max. **3 USD per month** and 150 AI requests per day.
-- Sample files can be downloaded on the Dokumente page.
-
----
-
-## 1. Push the code to GitHub (private is fine)
-
-```powershell
-cd $HOME\OneDrive\Desktop\docflow
-git add -A
-git commit -m "Online demo: trial login, files in Postgres, deploy config"
-# create an empty PRIVATE repo "docflow" on github.com first, then:
-git remote add origin https://github.com/<your-user>/docflow.git
-git push -u origin main
+```
+Browser ──HTTPS──> docflow-web (Cloud Run, Next.js, public)
+                        │  /api/... forwarded with a Google ID token (app/api/[...path]/route.ts)
+                        v
+                   docflow-api (Cloud Run, FastAPI, NOT public: only docflow-web may call it)
+                        │ unix socket                │
+                        v                            v
+                   Cloud SQL Postgres 16        Vertex AI (EU)
 ```
 
-Check on GitHub that **no `.env` file** and no `secrets/` folder were pushed.
+| Part | Setup | Why |
+|---|---|---|
+| `docflow-web` | Cloud Run, 0–2 instances, service account `docflow-web` (no project roles) | scales to zero, costs nothing when idle |
+| `docflow-api` | Cloud Run, 0–1 instance, service account `docflow-demo`, CPU always on while running | one instance: the worker threads and the login limiter live in memory |
+| Database | Cloud SQL `docflow-db`, db-f1-micro, no public network access allowed, TLS only, daily backups | uploaded files are stored in Postgres too (`STORE_FILES_IN_DB`) because Cloud Run's disk is wiped |
+| Secrets | Secret Manager (EU only): `docflow-database-url`, `docflow-admin-password` | only `docflow-demo` can read them; nothing in git or in the image |
+| Images | Artifact Registry `europe-west3-docker.pkg.dev/<project>/docflow/{api,web}` | |
 
-## 2. Database: Neon
+## Security
 
-1. https://neon.com → sign up → *Create project* (region **Frankfurt / eu-central**).
-2. Copy the **connection string** (`postgresql://…?sslmode=require`). That's your `DATABASE_URL`.
+- **Backend not reachable from the internet**: Cloud Run IAM rejects every request without a
+  Google-signed ID token of `docflow-web` (403). The frontend fetches that token from the metadata
+  server – no shared secret exists that could leak.
+- **Invite only**: there is no sign-up route. The first admin comes from `ADMIN_EMAIL` /
+  Secret `docflow-admin-password`; everyone else is created by the admin on the *Benutzer* page.
+- **Test accounts**: per user a max. number of documents and questions (counted before any AI
+  call), can't change their own password, reviewer role (no users, schemas, rules, deleting).
+  Deactivating a user ends their sessions immediately.
+- Session cookie `Secure` + `HttpOnly` + `SameSite=Lax`, CSRF Origin check, login lockout,
+  API docs switched off (`API_DOCS=false`).
+- **Costs**: app-side cap 5 USD/month and 150 AI requests/day; Google budget alert 20 €/month.
+- **No service-account keys**: Cloud Run uses its built-in identity.
 
-## 3. AI access: the service account key (already prepared)
+## Deploying an update
 
-A dedicated service account **`docflow-demo`** exists in the private Google Cloud project
-(`project-c6aead30-6c55-4a19-bf3`). Its only permission is *Vertex AI User*: it can call the AI and
-nothing else (checked: reading project permissions or storage → 403).
+All calls go through `deploy/gcp.py`, which refuses to run unless the credentials belong to the
+private account (never the ISTARI work account).
 
-Its key file is **`C:\Users\aziza\.docflow-secrets\docflow-demo-render.json`** – outside the repo and
-outside OneDrive. Never commit it, never email it. It is only uploaded to Render in step 4.
+```bash
+# login for Docker (token from the private account)
+python -c "import sys; sys.path.insert(0,'deploy'); import gcp; print(gcp.token())" \
+  | docker login europe-west3-docker.pkg.dev -u oauth2accesstoken --password-stdin
 
-(The org "chihaouiaziz10-org" blocks key creation by default. For this one key the block was lifted for
-this project only and then switched back on – no further keys can be created.)
+REG=europe-west3-docker.pkg.dev/project-c6aead30-6c55-4a19-bf3/docflow
+docker build -t $REG/api:v2 backend && docker push $REG/api:v2
+docker build --build-arg NEXT_PUBLIC_API_URL="" -t $REG/web:v2 frontend && docker push $REG/web:v2
 
-## 4. Backend: Render
+cd deploy
+python deploy_api.py $REG/api:v2
+python deploy_web.py $REG/web:v2
+```
 
-1. https://render.com → sign up with GitHub → *New* → **Blueprint** → pick the `docflow` repo.
-   Render reads `render.yaml` and creates `docflow-api` (free, Frankfurt).
-2. Fill in the values it asks for:
-   - `DATABASE_URL` = Neon string from step 2
-   - `VERTEX_PROJECT` = `project-c6aead30-6c55-4a19-bf3`
-   - `ADMIN_EMAIL`, `ADMIN_PASSWORD` = **your** login (password ≥ 10 characters)
-   - `DEMO_EMAIL`, `DEMO_PASSWORD` = the login for hiko, e.g. `demo@docflow.app` + a random 14-character password
-   - `CORS_ORIGINS` = put `https://example.com` for now, you'll fix it in step 6
-3. **Secret file:** `docflow-api` → *Environment* → *Secret Files* → *Add Secret File*:
-   filename **`gcp-credentials.json`**, contents = the whole content of `docflow-demo-render.json` from step 3.
-   (Render mounts it as `/etc/secrets/gcp-credentials.json`; `render.yaml` already points there.)
-4. Deploy. When it's live, open `https://docflow-api-xxxx.onrender.com/health` → `{"ok":true}`.
-   Copy that base URL (without `/health`).
+New DB columns: `create_all` doesn't add them to the existing Cloud SQL tables – add them by hand
+(`ALTER TABLE ... ADD COLUMN IF NOT EXISTS`) or start with an empty database.
 
-## 5. Frontend: Vercel
+## Teardown (after the demo)
 
-1. https://vercel.com → sign up with GitHub → *Add New… → Project* → import `docflow`.
-2. **Root Directory: `frontend`** (Framework: Next.js is detected).
-3. Environment variable: `BACKEND_URL` = the Render URL from step 4 (no slash at the end).
-   Do **not** set `NEXT_PUBLIC_API_URL`.
-4. Deploy. Copy your URL, e.g. `https://docflow-xyz.vercel.app`.
+Delete in this order (Cloud Console of the private project, or the REST API via `gcp.py`):
 
-`BACKEND_URL` is read when Vercel **builds** the site (the `/api` forwarding is compiled in). If you change
-it later, trigger a redeploy.
-
-## 6. Connect the two
-
-In Render → `docflow-api` → *Environment*: set `CORS_ORIGINS` = your Vercel URL (exactly, no slash) → save
-(Render redeploys).
-
-This matters: the backend rejects every changing request (login, upload) from any other origin (CSRF
-protection). Use the **production** URL (`docflow-xyz.vercel.app`), not a preview URL – preview
-deployments get a different address each time.
-
-## 7. Test it like hiko will
-
-1. Open the Vercel URL in a private window. The first load can take up to a minute while Render wakes up.
-2. Log in with the **demo** login. The amber box in the sidebar shows "0 von 10 Dokumenten".
-3. Download "Rechnung korrekt" and "IBAN geändert" from the Dokumente page, upload both, check the results.
-4. Log in as **admin**, open both, then delete them so hiko starts clean (deleting doesn't refund the demo counter;
-   the demo then starts at 2/10, which is fine. To reset it, change `DEMO_EMAIL` in Render).
-
-Tip: open the site yourself ~2 minutes before you expect them to look (e.g. right after sending the email),
-so they don't hit the cold start.
-
-## Turning it off later
-
-1. Render → `docflow-api` → *Suspend* (or delete). Delete the Vercel project and the Neon project.
-2. **Delete the AI key:** Google Cloud console (account chihaouiaziz10@gmail.com) → *IAM & Admin* →
-   *Service Accounts* → `docflow-demo` → *Keys* → delete the key (or delete the whole service account).
-   Then delete `C:\Users\aziza\.docflow-secrets\docflow-demo-render.json`.
-
-Costs meanwhile: the demo has its own caps (3 USD/month, 150 AI requests/day, 10 documents for the demo
-login), and the Google budget "DocFlow – KI-Kosten" emails at 10 € / 20 €.
+1. Cloud Run services `docflow-web` and `docflow-api`
+2. Cloud SQL instance `docflow-db` (this is the part that costs money while it exists, ~7 €/month)
+3. Secrets `docflow-database-url`, `docflow-admin-password`
+4. Artifact Registry repository `docflow`
+5. Service accounts `docflow-demo`, `docflow-web`

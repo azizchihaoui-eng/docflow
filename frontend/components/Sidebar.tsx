@@ -96,7 +96,7 @@ function TrialBox() {
   if (!trial?.active) return null;
   return (
     <div className="mx-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-      <p className="font-semibold">Demo-Zugang</p>
+      <p className="font-semibold">Testzugang</p>
       <p className="mt-1 tabular-nums">
         {trial.documents_used} von {trial.documents_limit} Dokumenten · {trial.questions_used} von{" "}
         {trial.questions_limit} Fragen

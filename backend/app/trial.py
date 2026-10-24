@@ -1,9 +1,12 @@
-"""Public demo login with a hard limit.
+"""Per-user limits for test accounts (e.g. a login sent to a company that wants to try DocFlow).
 
-When DEMO_EMAIL and DEMO_PASSWORD are set, a shared reviewer account is created on start.
-That account may let the AI process at most DEMO_DOCUMENT_LIMIT documents (uploads,
-re-runs and type changes) and ask DEMO_QUESTION_LIMIT questions. Every other user is
-unlimited. The monthly cost cap (usage.py) still applies on top, for everyone.
+An admin can give any user a maximum number of documents (uploads, re-runs and type changes –
+everything that makes the AI process a document) and of questions. Empty = unlimited.
+The counters are checked BEFORE the AI work starts, so a refused request costs nothing.
+The monthly cost cap (usage.py) applies on top, for everyone.
+
+DEMO_EMAIL / DEMO_PASSWORD (.env) can still create one shared demo login with the limits
+DEMO_DOCUMENT_LIMIT / DEMO_QUESTION_LIMIT – it is just a user with limits set.
 """
 
 import logging
@@ -18,15 +21,19 @@ from .models import TrialUsage, User
 
 log = logging.getLogger("docflow.trial")
 
-LIMITS = {"documents": lambda: settings.demo_document_limit, "questions": lambda: settings.demo_question_limit}
-LABELS = {"documents": "Dokumente", "questions": "Fragen"}
+LABELS = {"documents": "Dokumenten", "questions": "Fragen"}
 
 
-def is_demo(user: User) -> bool:
-    return bool(settings.demo_email) and user.email == settings.demo_email.lower().strip()
+def limit_of(user: User, kind: str) -> int | None:
+    return user.document_limit if kind == "documents" else user.question_limit
 
 
-def _usage(db: Session, user: User) -> TrialUsage:
+def is_limited(user: User) -> bool:
+    """A test account: it has at least one limit. Its password is managed by an admin."""
+    return user.document_limit is not None or user.question_limit is not None
+
+
+def usage(db: Session, user: User) -> TrialUsage:
     row = db.get(TrialUsage, user.id)
     if row is None:
         row = TrialUsage(user_id=user.id, documents=0, questions=0)
@@ -36,31 +43,37 @@ def _usage(db: Session, user: User) -> TrialUsage:
 
 
 def consume(db: Session, user: User, kind: str, count: int = 1) -> None:
-    """Count one AI action for the demo user, or refuse with 403 when the limit is reached.
-    Called BEFORE the work starts, so a refused request costs nothing."""
-    if not is_demo(user):
+    """Count one AI action, or refuse with 403 when the user's limit is reached."""
+    limit = limit_of(user, kind)
+    if limit is None:
         return
-    row = _usage(db, user)
-    used, limit = getattr(row, kind), LIMITS[kind]()
+    row = usage(db, user)
+    used = getattr(row, kind)
     if used + count > limit:
-        raise HTTPException(403, f"Demo-Limit erreicht: {used} von {limit} {LABELS[kind]} genutzt. "
-                                 "Für mehr Zugang bitte melden.")
+        raise HTTPException(403, f"Limit erreicht: {used} von {limit} {LABELS[kind]} genutzt. "
+                                 "Für mehr bitte beim Administrator melden.")
     setattr(row, kind, used + count)
     db.commit()
 
 
 def status(db: Session, user: User) -> dict:
-    if not is_demo(user):
+    if not is_limited(user):
         return {"active": False}
-    row = _usage(db, user)
+    row = usage(db, user)
     db.commit()
     return {"active": True,
-            "documents_used": row.documents, "documents_limit": settings.demo_document_limit,
-            "questions_used": row.questions, "questions_limit": settings.demo_question_limit}
+            "documents_used": row.documents, "documents_limit": user.document_limit,
+            "questions_used": row.questions, "questions_limit": user.question_limit}
+
+
+def reset(db: Session, user: User) -> None:
+    row = usage(db, user)
+    row.documents = row.questions = 0
+    db.commit()
 
 
 def seed_demo_user(db: Session) -> None:
-    """Create (or re-activate) the demo reviewer from DEMO_EMAIL / DEMO_PASSWORD."""
+    """Create (or re-activate) the shared demo login from DEMO_EMAIL / DEMO_PASSWORD, if set."""
     if not (settings.demo_email and settings.demo_password):
         return
     if len(settings.demo_password) < 10:
@@ -74,4 +87,5 @@ def seed_demo_user(db: Session) -> None:
     # The password always follows the environment, so it can be rotated by changing one variable
     user.password_hash = hash_password(settings.demo_password)
     user.role, user.active = "reviewer", True
+    user.document_limit, user.question_limit = settings.demo_document_limit, settings.demo_question_limit
     db.commit()

@@ -8,6 +8,8 @@ COPY . .
 # The browser (not the container) calls the API, hence localhost and not the compose service name.
 ARG NEXT_PUBLIC_API_URL=http://localhost:8000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+# Cloud deployment: build with NEXT_PUBLIC_API_URL="" – the browser then uses "/api" on the same domain,
+# and app/api/[...path]/route.ts forwards to BACKEND_URL (set when the container runs, not at build time).
 RUN npm run build
 
 FROM node:22-alpine

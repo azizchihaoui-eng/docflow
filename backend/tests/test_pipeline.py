@@ -908,7 +908,7 @@ def test_demo_user_is_limited(demo, tmp_path):
     first = _upload(demo, tmp_path)
     _upload(demo, tmp_path)
     r = demo.post("/documents", files={"file": ("doc.pdf", b"%PDF-1.4", "application/pdf")})
-    assert r.status_code == 403 and "Demo-Limit" in r.json()["detail"]
+    assert r.status_code == 403 and "Limit erreicht" in r.json()["detail"]
     # a re-run also needs the AI, so it is refused too
     _wait(demo, first["id"])
     assert demo.post(f"/documents/{first['id']}/reprocess").status_code == 403
@@ -957,3 +957,36 @@ def test_hosted_database_urls_get_the_psycopg_driver():
 
     assert Settings(database_url="postgres://u:p@h/db").database_url == "postgresql+psycopg://u:p@h/db"
     assert Settings(database_url="postgresql://u:p@h/db?sslmode=require").database_url.startswith("postgresql+psycopg://")
+
+
+def test_admin_sets_limits_for_invited_users(client, tmp_path):
+    from app.main import app
+
+    # Invite-only: the admin creates a test account with limits
+    created = client.post("/users", json={"email": "tester@firma.de", "name": "Tester", "role": "reviewer",
+                                          "password": "test-passwort-123", "document_limit": 1, "question_limit": 0})
+    assert created.status_code == 201
+    u = created.json()
+    assert (u["document_limit"], u["question_limit"], u["documents_used"]) == (1, 0, 0)
+
+    with TestClient(app) as tester:
+        _login(tester, "tester@firma.de", "test-passwort-123")
+        assert tester.get("/trial").json()["documents_limit"] == 1
+        d = _wait(tester, _upload(tester, tmp_path)["id"])
+        assert tester.post("/documents", files={"file": ("x.pdf", b"%PDF", "application/pdf")}).status_code == 403
+        assert tester.post(f"/documents/{d['id']}/ask", json={"question": "Wie hoch?"}).status_code == 403
+        # Test accounts can't change their own password, and can't manage users
+        assert tester.post("/auth/password", json={"current_password": "test-passwort-123",
+                                                   "new_password": "ein-anderes-pw-12"}).status_code == 403
+        assert tester.get("/users").status_code == 403
+
+        # The admin sees the usage, raises the limit and resets the counter
+        listed = next(x for x in client.get("/users").json() if x["email"] == "tester@firma.de")
+        assert listed["documents_used"] == 1
+        client.patch(f"/users/{u['id']}", json={"document_limit": 3, "reset_usage": True})
+        assert tester.get("/trial").json()["documents_used"] == 0
+        # Sending null removes a limit; fields that aren't sent stay as they are
+        r = client.patch(f"/users/{u['id']}", json={"question_limit": None}).json()
+        assert (r["document_limit"], r["question_limit"]) == (3, None)
+        # Negative limits are rejected
+        assert client.patch(f"/users/{u['id']}", json={"document_limit": -1}).status_code == 422

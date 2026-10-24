@@ -3,11 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Produces a minimal self-contained server in .next/standalone → small Docker image.
   output: "standalone",
-  // Deployed (e.g. Vercel): "/api/..." is forwarded to the backend, so browser and API share one
-  // origin and the session cookie stays a normal first-party cookie. BACKEND_URL = the backend's URL.
-  async rewrites() {
-    return [{ source: "/api/:path*", destination: `${process.env.BACKEND_URL ?? "http://localhost:8000"}/:path*` }];
-  },
+  // Deployed, "/api/..." is forwarded to the backend by app/api/[...path]/route.ts (BACKEND_URL at runtime).
   // Standard browser protections for every page (not for /api: the PDF must be shown in an <iframe>)
   async headers() {
     return [

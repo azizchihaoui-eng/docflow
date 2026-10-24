@@ -10,3 +10,7 @@ secrets/
 .pytest_cache/
 # design reference screenshot from the conversation, not part of the project
 img.png
+
+# private notes, not part of the repo
+HANDOFF_DEPLOY.md
+docs/HOW_IT_WORKS.md
