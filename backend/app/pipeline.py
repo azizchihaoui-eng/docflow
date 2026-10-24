@@ -6,8 +6,10 @@ limit). Status changes are stored in Postgres, the frontend polls them.
 """
 
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 
+from openai import APIConnectionError, InternalServerError, RateLimitError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -29,6 +31,10 @@ log = logging.getLogger("docflow.pipeline")
 
 MAX_WORKERS = 2
 OCR_BATCH = 4  # scanned pages per vision request
+# Provider overloaded / stalled even after the SDK's retries (APITimeoutError is an APIConnectionError):
+# such a document is re-run once after a pause before it is marked "failed".
+TRANSIENT_ERRORS = (APIConnectionError, InternalServerError, RateLimitError)
+DOCUMENT_RETRY_PAUSE_S = 20
 # What a "page" is per format (see files.py)
 UNITS = {"pdf": "Seiten", "xlsx": "Tabellenblättern", "docx": "Abschnitten"}
 _executor = ThreadPoolExecutor(max_workers=MAX_WORKERS, thread_name_prefix="docflow-worker")
@@ -45,9 +51,10 @@ def _safe_process(doc_id: int, only_check: bool) -> None:
         log.exception("Processing document %s crashed", doc_id)
 
 
-def process_document(doc_id: int, only_check: bool = False) -> None:
+def process_document(doc_id: int, only_check: bool = False, retry: bool = True) -> None:
     """only_check=True skips PDF, type detection and extraction and re-runs the
     checks on the current (possibly human-corrected) data."""
+    retry_now = False
     db = SessionLocal()
     token = current_document.set(doc_id)  # LLM calls in this worker are booked on this document
     try:
@@ -92,13 +99,24 @@ def process_document(doc_id: int, only_check: bool = False) -> None:
 
         except Exception as e:
             db.rollback()
-            doc.status = DocStatus.FAILED.value
-            doc.error = str(e)
-            db.commit()
-            log_event(db, doc, "failed", str(e))
+            if retry and isinstance(e, TRANSIENT_ERRORS):
+                retry_now = True
+                log_event(db, doc, "retry", "KI-Dienst gerade überlastet – automatischer neuer Versuch.",
+                          {"error": f"{type(e).__name__}: {e}"})
+            else:
+                error = str(e)
+                if isinstance(e, TRANSIENT_ERRORS):
+                    error = "KI-Dienst gerade überlastet – bitte in ein paar Minuten „Neu verarbeiten“ klicken."
+                doc.status = DocStatus.FAILED.value
+                doc.error = error
+                db.commit()
+                log_event(db, doc, "failed", error, {"error": f"{type(e).__name__}: {e}"})
     finally:
         current_document.reset(token)
         db.close()
+    if retry_now:
+        time.sleep(DOCUMENT_RETRY_PAUSE_S)  # give the provider a moment instead of hitting it again at once
+        process_document(doc_id, only_check, retry=False)
 
 
 def _ocr_scanned_pages(db: Session, doc: Document, pdf: DocText) -> None:

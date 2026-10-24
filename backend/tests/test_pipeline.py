@@ -251,6 +251,36 @@ def test_daily_quota_fails_fast(client, monkeypatch):  # client: creates the usa
         llm._create("extract", model="m", messages=[])
 
 
+def test_provider_stall_is_retried_once_per_document(client, tmp_path, monkeypatch):
+    # Vertex sometimes stalls even after the SDK's retries: the document is re-run once
+    # automatically, and only fails (with a German hint) if the second run stalls too.
+    import httpx
+    from openai import APITimeoutError
+
+    monkeypatch.setattr("app.pipeline.DOCUMENT_RETRY_PAUSE_S", 0)
+    fake = FakeLLM()
+    stalls = {"left": 1}
+    real_extract = fake.extract
+
+    def extract(text):
+        if stalls["left"] > 0:
+            stalls["left"] -= 1
+            raise APITimeoutError(request=httpx.Request("POST", "http://x"))
+        return real_extract(text)
+
+    fake.extract = extract
+    llm.set_llm(fake)
+
+    d = _wait(client, _upload(client, tmp_path)["id"])
+    assert d["status"] == "ready", d
+    assert "retry" in [e["type"] for e in d["events"]]
+
+    stalls["left"] = 2  # stalls on the automatic retry as well
+    d = _wait(client, client.post(f"/documents/{d['id']}/reprocess").json()["id"])
+    assert d["status"] == "failed"
+    assert "überlastet" in d["error"]
+
+
 def test_vertex_uses_fresh_service_account_token(monkeypatch):
     # Vertex has no fixed API key: every request must carry a valid (refreshed) access token.
     import google.auth

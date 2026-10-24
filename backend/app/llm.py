@@ -28,12 +28,15 @@ current_effort: ContextVar[str | None] = ContextVar("current_effort", default=No
 # A document is processed in a background worker, so waiting a minute is fine.
 RATE_LIMIT_RETRIES = 5
 # The SDK default is 10 minutes. A hanging request should be cancelled and retried
-# (the SDK retries timeouts twice) instead of blocking one of the two workers.
+# instead of blocking one of the two workers.
 # Measured on Vertex: most calls answer in 2-10 s, but some stall for ~2 minutes – the
 # retry then answers in seconds. So small requests get a short timeout, big ones
 # (long documents, scanned page images) up to REQUEST_TIMEOUT_S.
 REQUEST_TIMEOUT_S = 180
 MIN_TIMEOUT_S = 30
+# How often the SDK retries a timeout / connection error / 5xx (with backoff). The SDK default
+# of 2 was not enough: on 24 Oct Vertex stalled three times in a row for several documents.
+TIMEOUT_RETRIES = 4
 
 
 def request_timeout(messages: list[dict]) -> float:
@@ -158,6 +161,7 @@ class OpenAICompatibleLLM:
                 api_key="set-per-request",
                 base_url=vertex_base_url(),
                 timeout=REQUEST_TIMEOUT_S,
+                max_retries=TIMEOUT_RETRIES,
                 # With a personal (gcloud) login Google needs to know which project pays.
                 default_headers={"x-goog-user-project": settings.vertex_project},
             )
@@ -165,7 +169,7 @@ class OpenAICompatibleLLM:
         if not settings.llm_api_key:
             raise RuntimeError("LLM_API_KEY is not set")
         self.client = OpenAI(api_key=settings.llm_api_key, base_url=settings.llm_base_url or None,
-                             timeout=REQUEST_TIMEOUT_S)
+                             timeout=REQUEST_TIMEOUT_S, max_retries=TIMEOUT_RETRIES)
 
     def _refresh_vertex_token(self) -> None:
         # Tokens live ~1 hour; refresh only when needed. The OpenAI client reads

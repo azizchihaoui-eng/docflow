@@ -116,7 +116,7 @@ docflow/
 │   │   ├── crossref.py    # invoice <-> contract: linking by contract number + comparison
 │   │   ├── events.py      # audit log helper
 │   │   └── seed.py        # demo suppliers, built-in doc types (code-owned), demo rules per type
-│   └── tests/test_pipeline.py   # e2e tests with a FakeLLM (49 tests, pass on SQLite AND a fresh Postgres)
+│   └── tests/test_pipeline.py   # e2e tests with a FakeLLM (50 tests, pass on SQLite AND a fresh Postgres)
 ├── frontend/              # Next.js 15 + TS + Tailwind 4, German UI
 │   ├── app/layout.tsx            # AppShell: login required, Sidebar (navigation, usage, user, logout)
 │   ├── app/login/, app/account/  # login page, own account (change password)
@@ -240,6 +240,8 @@ Ideas for "what I would do next" (talk about them, don't build them before Thurs
 - **Hallucination check for answers**: the quote must be found verbatim in the document text.
 - **Resilience against provider stalls**: Vertex sometimes stalls for ~2 min; the per-request
   timeout scales with the request size (30 s for small calls), so a stall is cancelled and retried.
+  The SDK retries up to 4 times; if a document still fails on an overloaded provider, the pipeline
+  re-runs it once automatically (`retry` event) before marking it failed with a German hint.
 - **Cost transparency**: every LLM call is logged with tokens (incl. hidden "thinking" tokens, billed
   as output) and an estimated price – cost per document, per step and per model is visible.
   Measured: ~1–3 US cents per document with Gemini 3.8 Flash.

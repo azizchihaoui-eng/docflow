@@ -23,6 +23,7 @@ const KIND: Record<string, { label: string; dot: string }> = {
   exported: { label: "CSV-Export", dot: "bg-teal-500" },
   webhook_sent: { label: "Webhook", dot: "bg-teal-500" },
   webhook_failed: { label: "Webhook", dot: "bg-red-500" },
+  retry: { label: "Neuer Versuch", dot: "bg-amber-500" },
   failed: { label: "Fehler", dot: "bg-red-500" },
 };
 
