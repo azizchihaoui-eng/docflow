@@ -1,7 +1,10 @@
 // Thin typed wrapper around the FastAPI backend.
 // The types mirror backend/app/schemas.py – keep them in sync when the API changes.
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Locally (docker compose) the API runs on its own port. Deployed, the browser talks to "/api" on the
+// frontend's own domain and Next.js forwards it to the backend (next.config.ts) – same origin, so the
+// session cookie works without third-party cookies.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
 export type DocStatus = "uploaded" | "processing" | "ready" | "needs_review" | "approved" | "failed";
 
@@ -146,6 +149,15 @@ export interface RuleOptions {
   operators: { key: string; label: string; kinds: FieldKind[] }[];
 }
 
+// Public demo login: how much of its limit is used (backend/app/trial.py)
+export interface Trial {
+  active: boolean;
+  documents_used?: number;
+  documents_limit?: number;
+  questions_used?: number;
+  questions_limit?: number;
+}
+
 export interface Usage {
   day: string;
   requests: number;
@@ -287,9 +299,26 @@ export const BUSY_STATUSES: DocStatus[] = ["uploaded", "processing"];
 // Thrown for 401 so the app shell can send the user to the login page
 export class NotLoggedIn extends Error {}
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// A free-tier backend sleeps when idle and needs up to a minute to wake up. Reads are retried
+// meanwhile (writes are not: a retried upload could run twice).
+async function fetchWithWakeUp(url: string, init: RequestInit): Promise<Response> {
+  const canRetry = !init.method || init.method === "GET";
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(url, init);
+      if (!canRetry || attempt >= 6 || ![502, 503, 504].includes(res.status)) return res;
+    } catch (e) {
+      if (!canRetry || attempt >= 6) throw e;
+    }
+    await sleep(5000);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  // credentials: "include" sends the HttpOnly session cookie (the API runs on another port)
-  const res = await fetch(`${API_URL}${path}`, { cache: "no-store", credentials: "include", ...init });
+  // credentials: "include" sends the HttpOnly session cookie (locally the API runs on another port)
+  const res = await fetchWithWakeUp(`${API_URL}${path}`, { cache: "no-store", credentials: "include", ...init });
   if (res.status === 401 && path !== "/auth/login") {
     // Session expired or logged out elsewhere – back to the login page (keep where we were)
     if (typeof window !== "undefined" && window.location.pathname !== "/login") {
@@ -351,6 +380,8 @@ export const api = {
   deleteRule: (id: number) => request<void>(`/rules/${id}`, { method: "DELETE" }),
 
   usage: () => request<Usage>("/usage"),
+  trial: () => request<Trial>("/trial"),
+  health: () => request<{ ok: boolean }>("/health"), // GET: retried while a sleeping backend wakes up
 
   login: (email: string, password: string) => request<User>("/auth/login", json("POST", { email, password })),
   logout: () => request<void>("/auth/logout", json("POST")),

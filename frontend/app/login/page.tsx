@@ -1,7 +1,7 @@
 "use client";
 
 import { LoaderCircle, LockKeyhole, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 export default function LoginPage() {
@@ -9,6 +9,12 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Wake the backend as soon as the page opens: on free hosting it sleeps when idle and needs up to a
+  // minute. Reads are retried automatically, the login itself (a POST) is not – so we wait for this first.
+  const [server, setServer] = useState<"waking" | "ready" | "down">("waking");
+  useEffect(() => {
+    api.health().then(() => setServer("ready")).catch(() => setServer("down"));
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -63,15 +69,26 @@ export default function LoginPage() {
             />
           </label>
           {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+          {server === "waking" && (
+            <p className="flex items-center gap-2 rounded-md bg-blue-50 px-3 py-2 text-sm text-blue-800">
+              <LoaderCircle className="h-4 w-4 shrink-0 animate-spin" /> Server wird gestartet – das kann beim ersten
+              Aufruf bis zu einer Minute dauern.
+            </p>
+          )}
+          {server === "down" && (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              Server antwortet gerade nicht. Bitte die Seite in einer Minute neu laden.
+            </p>
+          )}
           <button
-            disabled={busy}
+            disabled={busy || server !== "ready"}
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-900 disabled:opacity-60"
           >
             {busy && <LoaderCircle className="h-4 w-4 animate-spin" />} Anmelden
           </button>
         </form>
         <p className="flex items-center justify-center gap-1.5 text-xs text-slate-400">
-          <ShieldCheck className="h-3.5 w-3.5" /> Daten werden ausschließlich in der EU verarbeitet
+          <ShieldCheck className="h-3.5 w-3.5" /> KI-Verarbeitung ausschließlich in der EU
         </p>
       </div>
     </div>

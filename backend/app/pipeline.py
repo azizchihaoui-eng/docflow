@@ -18,6 +18,7 @@ from .events import log_event
 from .llm import get_llm
 from .models import Document, DocStatus, DocType
 from .config import settings
+from .storage import ensure_file
 from .files import extract, kind_of
 from .pdf import DocText, render_pages
 from .rules import evaluate_rules
@@ -60,7 +61,7 @@ def process_document(doc_id: int, only_check: bool = False) -> None:
         try:
             if not (only_check and doc.extracted):
                 kind = kind_of(doc.filename) or "pdf"
-                content = extract(doc.file_path, kind, settings.max_document_chars)
+                content = extract(ensure_file(doc.file_path), kind, settings.max_document_chars)
                 if kind == "pdf":  # only PDFs can be scans
                     _ocr_scanned_pages(db, doc, content)
                 text = content.text
@@ -109,7 +110,7 @@ def _ocr_scanned_pages(db: Session, doc: Document, pdf: DocText) -> None:
     todo = pages[: settings.ocr_max_pages]
     for i in range(0, len(todo), OCR_BATCH):
         batch = todo[i: i + OCR_BATCH]
-        texts = get_llm().ocr(render_pages(doc.file_path, batch))
+        texts = get_llm().ocr(render_pages(ensure_file(doc.file_path), batch))
         for n in batch:
             pdf.pages[n - 1] = texts.get(n, "")
     skipped = len(pages) - len(todo)

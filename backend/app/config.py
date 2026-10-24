@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -72,6 +73,28 @@ class Settings(BaseSettings):
     session_hours: int = 12
     cookie_secure: bool = False  # True behind HTTPS: the browser then sends the cookie only encrypted
     api_docs: bool = True  # /docs (Swagger UI) – switch off in production
+
+    # Public demo (trial.py): a shared reviewer login with a hard limit, e.g. for a link sent by email.
+    # Only active when DEMO_EMAIL and DEMO_PASSWORD are set.
+    demo_email: str | None = None
+    demo_password: str | None = None
+    demo_name: str = "Demo"
+    demo_document_limit: int = 10  # uploads + re-runs that call the AI
+    demo_question_limit: int = 20  # "ask the document" questions
+
+    # Free hosting (Render) wipes the disk on every restart. Then uploads are also kept in Postgres
+    # and written back to disk when needed (storage.py).
+    store_files_in_db: bool = False
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        # Hosted Postgres (Neon, Render …) hands out postgres:// or postgresql:// URLs;
+        # SQLAlchemy needs the driver name to use psycopg 3.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
 
 
 settings = Settings()

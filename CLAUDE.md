@@ -115,7 +115,7 @@ docflow/
 │   │   ├── crossref.py    # invoice <-> contract: linking by contract number + comparison
 │   │   ├── events.py      # audit log helper
 │   │   └── seed.py        # demo suppliers, built-in doc types (code-owned), demo rules per type
-│   └── tests/test_pipeline.py   # e2e tests with a FakeLLM (42 tests, pass on SQLite AND a fresh Postgres)
+│   └── tests/test_pipeline.py   # e2e tests with a FakeLLM (48 tests, pass on SQLite AND a fresh Postgres)
 ├── frontend/              # Next.js 15 + TS + Tailwind 4, German UI
 │   ├── app/layout.tsx            # AppShell: login required, Sidebar (navigation, usage, user, logout)
 │   ├── app/login/, app/account/  # login page, own account (change password)

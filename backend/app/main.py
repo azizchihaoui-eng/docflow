@@ -58,6 +58,8 @@ from .schemas import (
 )
 from .seed import seed_doc_types, seed_rules, seed_suppliers
 from .stats import cost_summary, document_cost, overview, recent_calls
+from .storage import delete_file, ensure_file, save_file
+from . import trial
 from .usage import current_document, today_usage
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -72,6 +74,7 @@ async def lifespan(app: FastAPI):
         seed_doc_types(db)  # before the rules: rules refer to types
         seed_rules(db)
         seed_admin(db)
+        trial.seed_demo_user(db)
     requeue_unfinished()
     mark_interrupted_runs()
     yield
@@ -165,10 +168,11 @@ async def upload_document(file: UploadFile, doc_type: str = Form("auto"), db: Se
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File larger than 20 MB")
 
+    trial.consume(db, user, "documents")  # public demo: counted before any AI work starts
+
     # Keep the extension: the pipeline picks the text extractor by it
     path = os.path.join(settings.upload_dir, f"{uuid.uuid4()}{os.path.splitext(file.filename)[1].lower()}")
-    with open(path, "wb") as f:
-        f.write(content)
+    save_file(db, path, content)
 
     doc = Document(filename=file.filename, file_path=path, status=DocStatus.UPLOADED.value,
                    requested_type=requested)
@@ -198,7 +202,7 @@ def get_document_file(doc_id: int, db: Session = Depends(get_db)):
     doc = _get_doc(db, doc_id)
     kind = kind_of(doc.filename) or "pdf"
     # PDFs "inline" so the browser shows them in the review page's <iframe>; Word/Excel download
-    return FileResponse(doc.file_path, media_type=media_type(kind), filename=doc.filename,
+    return FileResponse(ensure_file(doc.file_path), media_type=media_type(kind), filename=doc.filename,
                         content_disposition_type="inline" if kind == "pdf" else "attachment")
 
 
@@ -206,7 +210,7 @@ def get_document_file(doc_id: int, db: Session = Depends(get_db)):
 def get_document_preview(doc_id: int, db: Session = Depends(get_db)):
     """Word/Excel content as structured data for the review page (the browser can't show those files)."""
     doc = _get_doc(db, doc_id)
-    return preview(doc.file_path, kind_of(doc.filename) or "pdf")
+    return preview(ensure_file(doc.file_path), kind_of(doc.filename) or "pdf")
 
 
 @app.patch("/documents/{doc_id}", response_model=DocumentDetail)
@@ -222,6 +226,7 @@ def correct_document(doc_id: int, body: DocumentUpdate, db: Session = Depends(ge
         t = db.get(DocType, body.doc_type)
         if not t:
             raise HTTPException(422, f"Unbekannter Dokumenttyp '{body.doc_type}'")
+        trial.consume(db, user, "documents")  # a new type means a full AI re-run
         doc.requested_type = doc.doc_type = t.key
         doc.type_confidence = None
         doc.status = DocStatus.UPLOADED.value
@@ -268,6 +273,7 @@ def ask_document(doc_id: int, body: QuestionIn, db: Session = Depends(get_db), u
     doc = _get_doc(db, doc_id)
     if not doc.raw_text:
         raise HTTPException(409, "Das Dokument hat noch keinen Text (wird es gerade verarbeitet?)")
+    trial.consume(db, user, "questions")
     token = current_document.set(doc.id)  # book the LLM cost on this document
     try:
         answer = get_llm().ask(doc.raw_text, body.question.strip())
@@ -298,6 +304,7 @@ def approve_document(doc_id: int, db: Session = Depends(get_db), user: User = De
 @app.post("/documents/{doc_id}/reprocess", response_model=DocumentDetail)
 def reprocess_document(doc_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
     doc = _get_doc(db, doc_id)
+    trial.consume(db, user, "documents")
     doc.status = DocStatus.UPLOADED.value
     db.commit()
     log_event(db, doc, "reprocess", "Neu verarbeiten gestartet", actor=user.name)
@@ -308,8 +315,7 @@ def reprocess_document(doc_id: int, db: Session = Depends(get_db), user: User = 
 @app.delete("/documents/{doc_id}", status_code=204, dependencies=[Depends(require_admin)])
 def delete_document(doc_id: int, db: Session = Depends(get_db)):
     doc = _get_doc(db, doc_id)
-    if os.path.exists(doc.file_path):
-        os.remove(doc.file_path)
+    delete_file(db, doc.file_path)
     db.delete(doc)
     db.commit()
 
@@ -552,9 +558,17 @@ def me(user: User = Depends(current_user)):
     return user
 
 
+@app.get("/trial")
+def trial_status(db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Public demo: how much of the limit is used ({"active": false} for normal users)."""
+    return trial.status(db, user)
+
+
 @app.post("/auth/password", status_code=204)
 def change_password(body: PasswordChange, request: Request, db: Session = Depends(get_db),
                     user: User = Depends(current_user)):
+    if trial.is_demo(user):
+        raise HTTPException(403, "Das Passwort des Demo-Zugangs kann nicht geändert werden.")
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(400, "Aktuelles Passwort ist falsch.")
     user.password_hash = hash_password(body.new_password)

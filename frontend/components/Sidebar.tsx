@@ -16,7 +16,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, type Usage } from "@/lib/api";
+import { api, type Trial, type Usage } from "@/lib/api";
 import { ROLE_LABELS, useAuth } from "@/lib/auth";
 import { formatCompact, formatUsd } from "@/lib/format";
 
@@ -63,6 +63,7 @@ export function Sidebar() {
             </Link>
           ))}
         </nav>
+        <TrialBox />
         <UsageFooter />
         <UserBox />
       </aside>
@@ -82,6 +83,25 @@ export function Sidebar() {
         ))}
       </nav>
     </>
+  );
+}
+
+// Public demo login only: how many of its AI documents and questions are left.
+function TrialBox() {
+  const [trial, setTrial] = useState<Trial | null>(null);
+  const path = usePathname();
+  useEffect(() => {
+    api.trial().then(setTrial).catch(() => setTrial(null));
+  }, [path]);
+  if (!trial?.active) return null;
+  return (
+    <div className="mx-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+      <p className="font-semibold">Demo-Zugang</p>
+      <p className="mt-1 tabular-nums">
+        {trial.documents_used} von {trial.documents_limit} Dokumenten · {trial.questions_used} von{" "}
+        {trial.questions_limit} Fragen
+      </p>
+    </div>
   );
 }
 

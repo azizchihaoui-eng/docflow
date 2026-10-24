@@ -881,3 +881,79 @@ def test_first_admin_from_env(monkeypatch, caplog):
         seed_admin(db)
         admin = db.query(User).one()
         assert admin.email == "chef@firma.de" and admin.role == "admin"
+
+
+# --- Public demo (trial.py) and files kept in Postgres (storage.py) ---------------------------
+
+@pytest.fixture()
+def demo(client, monkeypatch):
+    """A demo login with tiny limits; the TestClient is switched to that user."""
+    from app import trial
+    from app.config import settings
+    from app.db import SessionLocal
+
+    monkeypatch.setattr(settings, "demo_email", "Demo@Test.de")
+    monkeypatch.setattr(settings, "demo_password", PASSWORD)
+    monkeypatch.setattr(settings, "demo_document_limit", 2)
+    monkeypatch.setattr(settings, "demo_question_limit", 1)
+    with SessionLocal() as db:
+        trial.seed_demo_user(db)
+    _login(client, "demo@test.de")
+    return client
+
+
+def test_demo_user_is_limited(demo, tmp_path):
+    assert demo.get("/trial").json() == {"active": True, "documents_used": 0, "documents_limit": 2,
+                                         "questions_used": 0, "questions_limit": 1}
+    first = _upload(demo, tmp_path)
+    _upload(demo, tmp_path)
+    r = demo.post("/documents", files={"file": ("doc.pdf", b"%PDF-1.4", "application/pdf")})
+    assert r.status_code == 403 and "Demo-Limit" in r.json()["detail"]
+    # a re-run also needs the AI, so it is refused too
+    _wait(demo, first["id"])
+    assert demo.post(f"/documents/{first['id']}/reprocess").status_code == 403
+    assert demo.get("/trial").json()["documents_used"] == 2
+
+    assert demo.post(f"/documents/{first['id']}/ask", json={"question": "Wie hoch ist der Betrag?"}).status_code == 200
+    assert demo.post(f"/documents/{first['id']}/ask", json={"question": "Und die Steuer?"}).status_code == 403
+
+
+def test_demo_password_cannot_be_changed(demo):
+    r = demo.post("/auth/password", json={"current_password": PASSWORD, "new_password": "ein-ganz-neues-passwort"})
+    assert r.status_code == 403
+
+
+def test_normal_users_have_no_limit(client, tmp_path, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "demo_email", "demo@test.de")
+    monkeypatch.setattr(settings, "demo_document_limit", 0)
+    assert client.get("/trial").json() == {"active": False}
+    assert _upload(client, tmp_path)["status"] == "uploaded"  # the admin is not the demo user
+
+
+def test_file_is_restored_from_postgres(client, tmp_path, monkeypatch):
+    # Free hosting wipes the disk on restart; the PDF must still be viewable and processable.
+    import os
+
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "store_files_in_db", True)
+    doc = _wait(client, _upload(client, tmp_path)["id"])
+    from app.db import SessionLocal
+    from app.models import Document
+
+    with SessionLocal() as db:
+        path = db.get(Document, doc["id"]).file_path
+    os.remove(path)  # "restart"
+    r = client.get(f"/documents/{doc['id']}/file")
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    os.remove(path)
+    assert _wait(client, client.post(f"/documents/{doc['id']}/reprocess").json()["id"])["status"] != "failed"
+
+
+def test_hosted_database_urls_get_the_psycopg_driver():
+    from app.config import Settings
+
+    assert Settings(database_url="postgres://u:p@h/db").database_url == "postgresql+psycopg://u:p@h/db"
+    assert Settings(database_url="postgresql://u:p@h/db?sslmode=require").database_url.startswith("postgresql+psycopg://")

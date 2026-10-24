@@ -31,6 +31,16 @@ function inPeriod(iso: string, period: Period): boolean {
 const matchesStatus = (d: DocumentListItem, tab: DocStatus | "all") =>
   tab === "all" ? true : tab === "processing" ? BUSY_STATUSES.includes(d.status) : d.status === tab;
 
+const SAMPLES: [string, string][] = [
+  ["01_ok_buero_schmidt.pdf", "Rechnung korrekt"],
+  ["02_rechenfehler_cloudhost.pdf", "Rechenfehler"],
+  ["03_iban_geaendert_weber.pdf", "IBAN geändert"],
+  ["04_unbekannter_lieferant.pdf", "Unbekannter Lieferant"],
+  ["06_vertrag_wartung_cloudhost.pdf", "Vertrag"],
+  ["10_scan_rechnung_weber.pdf", "Scan"],
+  ["12_angebot_rhein_neckar.docx", "Angebot (Word)"],
+];
+
 export default function DocumentsPage() {
   const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -165,6 +175,18 @@ export default function DocumentsPage() {
           <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm text-blue-800">
             <Info className="h-4 w-4 shrink-0" />
             Tipp: Mehrere Dokumente auswählen, um sie gesammelt freizugeben, neu zu verarbeiten oder zu löschen.
+          </div>
+          {/* Test files for visitors of the online demo (frontend/public/samples) */}
+          <div className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600">
+            Beispieldateien zum Ausprobieren:{" "}
+            {SAMPLES.map(([file, label], i) => (
+              <span key={file}>
+                {i > 0 && " · "}
+                <a href={`/samples/${file}`} download className="text-blue-700 hover:underline">
+                  {label}
+                </a>
+              </span>
+            ))}
           </div>
 
           <UploadZone onUploaded={load} inputRef={fileInput} docTypes={docTypes.types} onTypesChanged={docTypes.reload} canCreateSchema={isAdmin} />
