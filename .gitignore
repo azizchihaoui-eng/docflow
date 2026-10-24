@@ -14,3 +14,7 @@ img.png
 # private notes, not part of the repo
 HANDOFF_DEPLOY.md
 docs/HOW_IT_WORKS.md
+# screenshots shared in conversations
+*.png
+!frontend/**/*.png
+!docs/**/*.png
