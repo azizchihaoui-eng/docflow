@@ -37,8 +37,10 @@ const SAMPLES: [string, string][] = [
   ["03_iban_geaendert_weber.pdf", "IBAN geändert"],
   ["04_unbekannter_lieferant.pdf", "Unbekannter Lieferant"],
   ["06_vertrag_wartung_cloudhost.pdf", "Vertrag"],
+  ["11_rechnung_wartung_cloudhost.pdf", "Rechnung zu Vertrag"],
   ["10_scan_rechnung_weber.pdf", "Scan"],
   ["12_angebot_rhein_neckar.docx", "Angebot (Word)"],
+  ["13_bestellung_hardware.xlsx", "Bestellung (Excel)"],
 ];
 
 export default function DocumentsPage() {
@@ -177,7 +179,7 @@ export default function DocumentsPage() {
             Tipp: Mehrere Dokumente auswählen, um sie gesammelt freizugeben, neu zu verarbeiten oder zu löschen.
           </div>
           {/* Test files for visitors of the online demo (frontend/public/samples) */}
-          <div className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600">
+          <div data-tour="samples" className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600">
             Beispieldateien zum Ausprobieren:{" "}
             {SAMPLES.map(([file, label], i) => (
               <span key={file}>
@@ -189,7 +191,9 @@ export default function DocumentsPage() {
             ))}
           </div>
 
-          <UploadZone onUploaded={load} inputRef={fileInput} docTypes={docTypes.types} onTypesChanged={docTypes.reload} canCreateSchema={isAdmin} />
+          <div data-tour="upload">
+            <UploadZone onUploaded={load} inputRef={fileInput} docTypes={docTypes.types} onTypesChanged={docTypes.reload} canCreateSchema={isAdmin} />
+          </div>
 
           {error && <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
           {notice && (
@@ -201,7 +205,7 @@ export default function DocumentsPage() {
             </div>
           )}
 
-          <div className="flex w-fit flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-1">
+          <div data-tour="status" className="flex w-fit flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-1">
             {STATUS_TABS.map((t) => (
               <button
                 key={t}

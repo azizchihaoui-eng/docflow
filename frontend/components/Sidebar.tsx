@@ -2,6 +2,7 @@
 
 import {
   BadgeCheck,
+  Compass,
   Building2,
   CircleDollarSign,
   FileText,
@@ -19,6 +20,7 @@ import { useEffect, useState } from "react";
 import { api, type Trial, type Usage } from "@/lib/api";
 import { ROLE_LABELS, useAuth } from "@/lib/auth";
 import { formatCompact, formatUsd } from "@/lib/format";
+import { useTour } from "./Tour";
 
 const NAV = [
   { href: "/", label: "Übersicht", icon: LayoutDashboard },
@@ -52,6 +54,7 @@ export function Sidebar() {
             <Link
               key={href}
               href={href}
+              data-tour={`nav-${href}`}
               className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm ${
                 isActive(path, href)
                   ? "bg-blue-50 font-medium text-blue-800"
@@ -70,6 +73,7 @@ export function Sidebar() {
 
       <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2 lg:hidden">
         <MobileLogout />
+        <MobileTour />
         {nav.map(({ href, label }) => (
           <Link
             key={href}
@@ -95,7 +99,7 @@ function TrialBox() {
   }, [path]);
   if (!trial?.active) return null;
   return (
-    <div className="mx-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+    <div data-tour="trial" className="mx-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
       <p className="font-semibold">Testzugang</p>
       <p className="mt-1 tabular-nums">
         {trial.documents_used} von {trial.documents_limit} Dokumenten · {trial.questions_used} von{" "}
@@ -117,7 +121,7 @@ function UsageFooter() {
   const pct = Math.min(100, Math.round(Math.max(usage.requests / usage.limit, usage.tokens / usage.token_limit) * 100));
   const bar = pct >= 90 ? "bg-red-600" : pct >= 70 ? "bg-amber-500" : "bg-blue-700";
   return (
-    <div className="m-3 space-y-3 rounded-lg border border-slate-200 p-3 text-xs">
+    <div data-tour="usage" className="m-3 space-y-3 rounded-lg border border-slate-200 p-3 text-xs">
       <div>
         <div className="flex justify-between text-slate-500">
           <span>KI-Nutzung heute</span>
@@ -162,6 +166,7 @@ function UsageFooter() {
 // Who is logged in, link to the account page, logout
 function UserBox() {
   const { user, logout } = useAuth();
+  const { start } = useTour();
   if (!user) return null;
   return (
     <div className="flex items-center gap-2 border-t border-slate-200 px-4 py-3">
@@ -172,10 +177,22 @@ function UserBox() {
           <span className="block text-xs text-slate-500">{ROLE_LABELS[user.role]}</span>
         </span>
       </Link>
+      <button onClick={start} title="Tour starten" aria-label="Tour starten" className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900">
+        <Compass className="h-4 w-4" />
+      </button>
       <button onClick={logout} title="Abmelden" aria-label="Abmelden" className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900">
         <LogOut className="h-4 w-4" />
       </button>
     </div>
+  );
+}
+
+function MobileTour() {
+  const { start } = useTour();
+  return (
+    <button onClick={start} className="order-last shrink-0 rounded-md px-3 py-1.5 text-sm text-slate-600">
+      Tour
+    </button>
   );
 }
 
