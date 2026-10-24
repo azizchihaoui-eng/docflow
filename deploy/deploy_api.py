@@ -70,9 +70,13 @@ if code == 200:
 else:
     code, op = gcp.call("POST", f"{base}?serviceId=docflow-api", service)
 print("deploy request:", code, op.get("error", {}).get("message", "accepted"))
+if code != 200:
+    sys.exit(1)
 if code == 200:
     op = gcp.wait_op(f"https://run.googleapis.com/v2/{op['name']}", 900, 5)
     print("operation:", "error: " + json.dumps(op["error"])[:400] if op.get("error") else "done")
+    if op.get("error"):
+        sys.exit(1)  # a failed deploy must fail the GitHub Actions run
     code, svc = gcp.call("GET", f"{base}/docflow-api")
     print("url:", svc.get("uri"), "| ingress:", svc.get("ingress"), "| ready:",
           [c.get("state") for c in svc.get("conditions", []) if c.get("type") == "Ready"] or svc.get("terminalCondition", {}).get("state"))

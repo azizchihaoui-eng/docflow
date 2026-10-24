@@ -42,6 +42,15 @@ Browser ──HTTPS──> https://docflow-aziz.web.app (Firebase Hosting, free;
 
 ## Deploying an update
 
+**Automatic:** every push to `main` runs `.github/workflows/deploy.yml` – backend tests, then both
+images are built on GitHub and deployed (Cloud Run + Firebase), followed by a smoke test. If a test
+fails, nothing is deployed. GitHub logs in to Google without a stored key (Workload Identity
+Federation, set up once with `deploy/setup_ci.py`): only this repo's `main` branch is accepted, as
+the `docflow-deployer` account. It can only deploy – it can't read secrets itself or change who may
+call the services. But code on `main` runs with the app's rights, so `main` is what must be protected. Artifact Registry keeps the 5 newest images per service.
+
+**By hand** (same steps, from your machine):
+
 All calls go through `deploy/gcp.py`, which refuses to run unless the credentials belong to the
 private account (never the ISTARI work account).
 
@@ -72,4 +81,5 @@ Delete in this order (Cloud Console of the private project, or the REST API via 
 3. Cloud SQL instance `docflow-db` (this is the part that costs money while it exists, ~7 €/month)
 4. Secrets `docflow-database-url`, `docflow-admin-password`
 5. Artifact Registry repository `docflow`
-6. Service accounts `docflow-demo`, `docflow-web`
+6. Service accounts `docflow-demo`, `docflow-web`, `docflow-deployer` and the
+   workload identity pool `github` (IAM → Workload Identity Federation)

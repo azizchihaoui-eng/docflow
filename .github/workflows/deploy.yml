@@ -1,0 +1,82 @@
+# Every push to main: run the backend tests, then build both images and deploy them to Cloud Run
+# (+ refresh Firebase Hosting). Google login without any stored key: GitHub's OIDC token is exchanged
+# for the docflow-deployer account, which only accepts this repo's main branch (deploy/setup_ci.py).
+name: Test & deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch: # "Run workflow" button for a manual deploy
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false # never stop a deploy halfway
+
+env:
+  PROJECT: project-c6aead30-6c55-4a19-bf3
+  REGISTRY: europe-west3-docker.pkg.dev/project-c6aead30-6c55-4a19-bf3/docflow
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - name: Backend tests (fake LLM, SQLite)
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///./test.db
+        run: python -m pytest -q
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets the job ask GitHub for the OIDC token
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/372523579293/locations/global/workloadIdentityPools/github/providers/docflow
+          service_account: docflow-deployer@project-c6aead30-6c55-4a19-bf3.iam.gserviceaccount.com
+          token_format: access_token
+
+      - uses: docker/login-action@v3
+        with:
+          registry: europe-west3-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Build and push images
+        run: |
+          TAG=${GITHUB_SHA::7}
+          docker build -t $REGISTRY/api:$TAG backend
+          docker build --build-arg NEXT_PUBLIC_API_URL="" -t $REGISTRY/web:$TAG frontend
+          docker push $REGISTRY/api:$TAG
+          docker push $REGISTRY/web:$TAG
+
+      - name: Deploy to Cloud Run and Firebase Hosting
+        working-directory: deploy
+        run: |
+          pip install google-auth==2.38.0 requests==2.32.3
+          TAG=${GITHUB_SHA::7}
+          python deploy_api.py $REGISTRY/api:$TAG
+          python deploy_web.py $REGISTRY/web:$TAG
+          python firebase_hosting.py
+
+      - name: Smoke test
+        run: |
+          for i in 1 2 3 4 5 6; do
+            curl -fsS https://docflow-aziz.web.app/api/health && exit 0
+            sleep 10
+          done
+          exit 1

@@ -2,6 +2,7 @@
 
 Refuses to do anything unless the Application Default Credentials belong to
 chihaouiaziz10@gmail.com – so nothing can ever run against the ISTARI account.
+In GitHub Actions the credentials are the private project's docflow-deployer account (setup_ci.py).
 Usage: python gcp.py METHOD URL [JSON_BODY | @file.json]
 """
 import json
@@ -14,6 +15,7 @@ from google.auth.transport.requests import Request
 
 PROJECT = "project-c6aead30-6c55-4a19-bf3"
 EXPECTED = "chihaouiaziz10@gmail.com"
+DEPLOYER = f"docflow-deployer@{PROJECT}.iam.gserviceaccount.com"
 
 _creds = None
 
@@ -24,6 +26,9 @@ def token() -> str:
         _creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
     if not _creds.valid:
         _creds.refresh(Request())
+        # GitHub Actions: the deployer account of this project, obtained via Workload Identity Federation
+        if getattr(_creds, "service_account_email", None) == DEPLOYER:
+            return _creds.token
         who = requests.get("https://oauth2.googleapis.com/tokeninfo", params={"access_token": _creds.token}).json()
         if who.get("email") != EXPECTED:
             sys.exit(f"REFUSED: credentials belong to {who.get('email')!r}, not {EXPECTED}")

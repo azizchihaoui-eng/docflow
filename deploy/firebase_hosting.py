@@ -28,8 +28,14 @@ if not site:
 config = {"rewrites": [{"glob": "**", "run": {"serviceId": "docflow-web", "region": "europe-west3"}}]}
 code, v = gcp.call("POST", f"{H}/sites/{site}/versions", {"config": config})
 print("version:", code, v.get("error", {}).get("message", v.get("name")))
+if code != 200:
+    sys.exit(1)
 code, v = gcp.call("PATCH", f"{H}/{v['name']}?update_mask=status", {"status": "FINALIZED"})
 print("finalize:", code, v.get("error", {}).get("message", v.get("status")))
+if code != 200:
+    sys.exit(1)
 code, rel = gcp.call("POST", f"{H}/sites/{site}/releases?versionName={v['name']}", {})
 print("release:", code, rel.get("error", {}).get("message", "ok"))
+if code != 200:
+    sys.exit(1)
 print(f"URL: https://{site}.web.app")
