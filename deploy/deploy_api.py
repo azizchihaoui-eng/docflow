@@ -44,7 +44,9 @@ service = {
                 env("ADMIN_NAME", "Aziz Chihaoui"),
                 env("VERTEX_PROJECT", P),
                 env("VERTEX_LOCATION", "eu"),
-                env("LLM_MODEL", "google/gemini-3.8-flash"),
+                # 3.8 Flash in the EU region was overloaded for hours (429 / stalls) on 24 + 26 Oct;
+                # 3.5 Flash-Lite answers in ~1 s there and scored 14/14 in the live evaluation (26 Oct).
+                env("LLM_MODEL", "google/gemini-3.5-flash-lite"),
                 env("LLM_REASONING_EFFORT", "low"),
                 env("LLM_MONTHLY_COST_LIMIT_USD", "5"),
                 env("LLM_DAILY_REQUEST_LIMIT", "150"),

@@ -235,7 +235,8 @@ Ideas for "what I would do next" (talk about them, don't build them before Thurs
 - **Measured quality (evals)**: "how do you know the AI is right?" – a golden set scored in code,
   re-run per model / thinking level. Results (18 Oct): 3.8 Flash default thinking 100 % (1.8 ct/doc,
   47 s), 3.8 Flash thinking "low" 100 % on 12 cases (0.7 ct, 32 s) → now the default (LLM_REASONING_EFFORT=low),
-  3.5 Flash-Lite 100 % (0.4 ct, 8 s). Honest caveat: the set is too easy to separate the models –
+  3.5 Flash-Lite 100 % (0.4 ct, 8 s). Online demo since 26 Oct: **3.5 Flash-Lite** (3.8 Flash was overloaded in the EU
+  region for hours; Flash-Lite scored 14/14 live at 0.3 ct and 4 s per document). Honest caveat: the set is too easy to separate the models –
   next step is harder cases (bad scans, tables, real customer documents).
 - **Hallucination check for answers**: the quote must be found verbatim in the document text.
 - **Resilience against provider stalls**: Vertex sometimes stalls for ~2 min; the per-request
