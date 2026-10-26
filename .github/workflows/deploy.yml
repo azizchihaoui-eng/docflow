@@ -59,7 +59,7 @@ jobs:
       - name: Build and push images
         run: |
           TAG=${GITHUB_SHA::7}
-          docker build -t $REGISTRY/api:$TAG backend
+          docker build --build-context samples=samples -t $REGISTRY/api:$TAG backend
           docker build --build-arg NEXT_PUBLIC_API_URL="" -t $REGISTRY/web:$TAG frontend
           docker push $REGISTRY/api:$TAG
           docker push $REGISTRY/web:$TAG

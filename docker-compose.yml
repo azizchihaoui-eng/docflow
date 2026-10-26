@@ -15,7 +15,10 @@ services:
       retries: 10
 
   api:
-    build: ./backend
+    build:
+      context: ./backend
+      additional_contexts:
+        samples: ./samples   # golden set baked into the image (see backend/Dockerfile)
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://docflow:docflow@db:5432/docflow

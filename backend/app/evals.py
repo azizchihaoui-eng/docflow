@@ -17,7 +17,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import threading
 import time
 import uuid
@@ -32,6 +31,7 @@ from .db import SessionLocal
 from .models import Document, EvalResult, EvalRun, LlmCall
 from .pipeline import process_document
 from .llm import current_effort, current_model
+from .storage import save_file
 
 log = logging.getLogger("docflow.evals")
 _lock = threading.Lock()  # one evaluation at a time – it uses real (paid) LLM calls
@@ -136,7 +136,8 @@ def _run(run_id: int, cases: list[dict]) -> None:
         for case in cases:
             src = os.path.join(settings.samples_dir, case["file"])
             path = os.path.join(settings.upload_dir, f"{uuid.uuid4()}{os.path.splitext(case['file'])[1].lower()}")
-            shutil.copyfile(src, path)
+            with open(src, "rb") as f:
+                save_file(db, path, f.read())  # like an upload: also kept in Postgres online (storage.py)
             doc = Document(filename=case["file"], file_path=path, status="uploaded", eval_run_id=run_id)
             db.add(doc)
             db.commit()
