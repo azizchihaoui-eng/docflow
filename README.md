@@ -4,9 +4,8 @@ DocFlow liest eingehende Geschäftsdokumente (PDF, Scans, Word, Excel), extrahie
 gewünschten Daten mit einem LLM, **prüft sie deterministisch im Code** und lässt einen Menschen
 freigeben, bevor etwas an Buchhaltung, ERP oder einen Workflow (Webhook) weitergeht.
 
-> Demo-Projekt von Aziz Arrahmen Chihaoui für die Bewerbung als *Software Engineer – AI & Business
-> Solutions* bei der hiko systems GmbH. Backend in Python/FastAPI, die Architektur ist bewusst
-> sprachneutral gehalten und ließe sich nach Go portieren.
+> Eigenes Projekt von Aziz Arrahmen Chihaoui. Backend in Python/FastAPI, Frontend in
+> Next.js/TypeScript/Tailwind; die Architektur ist bewusst sprachneutral gehalten.
 
 ![Übersicht](docs/screenshots/uebersicht.png)
 

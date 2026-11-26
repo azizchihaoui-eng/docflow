@@ -1,8 +1,7 @@
 # Online demo on Google Cloud (Cloud Run + Cloud SQL)
 
-Runs in Aziz's **private** Google Cloud project (`project-c6aead30-6c55-4a19-bf3`, paid from the
-credit), region Frankfurt (`europe-west3`). AI: Vertex AI, EU multi-region. Planned for ~2 weeks,
-then torn down (see the end).
+Runs in a private Google Cloud project (`project-c6aead30-6c55-4a19-bf3`), region Frankfurt
+(`europe-west3`). AI: Vertex AI, EU multi-region. Teardown: see the end.
 
 ```
 Browser ──HTTPS──> https://docflow-aziz.web.app (Firebase Hosting, free; forwards everything)
@@ -52,7 +51,7 @@ call the services. But code on `main` runs with the app's rights, so `main` is w
 **By hand** (same steps, from your machine):
 
 All calls go through `deploy/gcp.py`, which refuses to run unless the credentials belong to the
-private account (never the ISTARI work account).
+Google account in `DOCFLOW_GCP_ACCOUNT` – a guard against deploying with the wrong account.
 
 ```bash
 # login for Docker (token from the private account)

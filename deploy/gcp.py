@@ -1,11 +1,12 @@
-"""Tiny REST helper for Google Cloud calls in Aziz's PRIVATE project only.
+"""Tiny REST helper for Google Cloud calls in the private DocFlow project only.
 
-Refuses to do anything unless the Application Default Credentials belong to
-chihaouiaziz10@gmail.com – so nothing can ever run against the ISTARI account.
+Refuses to do anything unless the Application Default Credentials belong to the account in
+DOCFLOW_GCP_ACCOUNT – so nothing can ever run with a wrong (e.g. work) Google account.
 In GitHub Actions the credentials are the private project's docflow-deployer account (setup_ci.py).
 Usage: python gcp.py METHOD URL [JSON_BODY | @file.json]
 """
 import json
+import os
 import sys
 import time
 
@@ -14,7 +15,8 @@ import requests
 from google.auth.transport.requests import Request
 
 PROJECT = "project-c6aead30-6c55-4a19-bf3"
-EXPECTED = "chihaouiaziz10@gmail.com"
+# The account is not in code; unset means every local call is refused
+EXPECTED = os.environ.get("DOCFLOW_GCP_ACCOUNT", "")
 DEPLOYER = f"docflow-deployer@{PROJECT}.iam.gserviceaccount.com"
 
 _creds = None
@@ -30,8 +32,8 @@ def token() -> str:
         if getattr(_creds, "service_account_email", None) == DEPLOYER:
             return _creds.token
         who = requests.get("https://oauth2.googleapis.com/tokeninfo", params={"access_token": _creds.token}).json()
-        if who.get("email") != EXPECTED:
-            sys.exit(f"REFUSED: credentials belong to {who.get('email')!r}, not {EXPECTED}")
+        if not EXPECTED or who.get("email") != EXPECTED:
+            sys.exit(f"REFUSED: credentials belong to {who.get('email')!r}, not DOCFLOW_GCP_ACCOUNT={EXPECTED!r}")
     return _creds.token
 
 

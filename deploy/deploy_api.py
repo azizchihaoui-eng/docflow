@@ -1,5 +1,6 @@
 """Create or update the backend Cloud Run service (private project only, see gcp.py)."""
 import json
+import os
 import sys
 import gcp
 
@@ -40,7 +41,9 @@ service = {
             "env": [
                 secret("DATABASE_URL", "docflow-database-url"),
                 secret("ADMIN_PASSWORD", "docflow-admin-password"),
-                env("ADMIN_EMAIL", "chihaouiaziz10@gmail.com"),
+                # ADMIN_EMAIL only matters on the very first start (empty database); after that the
+                # admin lives in the database, so the address is passed in, not kept in code
+                *([env("ADMIN_EMAIL", os.environ["ADMIN_EMAIL"])] if os.environ.get("ADMIN_EMAIL") else []),
                 env("ADMIN_NAME", "Aziz Chihaoui"),
                 env("VERTEX_PROJECT", P),
                 env("VERTEX_LOCATION", "eu"),
